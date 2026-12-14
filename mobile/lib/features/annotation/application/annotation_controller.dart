@@ -36,7 +36,6 @@ class AnnotationController extends ChangeNotifier {
   });
 
   static const maxHistory = 50;
-  static const label = 1;
 
   final AnnotationRepository repository;
   final String studyId;
@@ -58,6 +57,15 @@ class AnnotationController extends ChangeNotifier {
 
   // -- view state -------------------------------------------------------------------------------------------
   int z = 0;
+
+  /// The mask label the brush and lasso paint, and the one refinement works on.
+  int label = 1;
+
+  /// The labels of the version being edited, e.g. `{1: 'Central gland', 2: 'Peripheral zone'}`.
+  Map<int, String> get labels => {
+    for (final e in (base?.labels ?? const <String, String>{}).entries)
+      int.parse(e.key): e.value,
+  };
   EditTool tool = EditTool.brush;
   bool editMode = true;
 
@@ -208,6 +216,13 @@ class AnnotationController extends ChangeNotifier {
 
   void setTool(EditTool value) {
     tool = value;
+    notifyListeners();
+  }
+
+  void setLabel(int value) {
+    cancelStroke();
+    label = value;
+    proposal = null; // it was made for the other label
     notifyListeners();
   }
 

@@ -7,6 +7,7 @@ from pathlib import Path
 import dicom2nifti
 import nibabel as nib
 import numpy as np
+from nibabel import orientations as ori
 
 from app.core import errors
 from app.core.config import Settings
@@ -106,6 +107,19 @@ def modality_from_name(name: str) -> Modality:
     return next((_SUFFIX_MODALITY[t] for t in reversed(tokens) if t in _SUFFIX_MODALITY), Modality.UNKNOWN)
 
 
+# The orientation dicom2nifti produces, and the one slice rendering assumes: anterior at the top of the image and the
+# patient's left on its right (radiological convention). Uploaded NIfTI files can use any orientation.
+_DISPLAY_AXES = ("L", "A", "S")
+
+
+def _to_display_orientation(image):
+    """The image with its voxel axes permuted/flipped to `_DISPLAY_AXES` (no interpolation; the affine follows)."""
+    if nib.aff2axcodes(image.affine) == _DISPLAY_AXES:
+        return image
+    transform = ori.ornt_transform(ori.io_orientation(image.affine), ori.axcodes2ornt(_DISPLAY_AXES))
+    return image.as_reoriented(transform)
+
+
 def import_study(study: StudyRecord, paths: list[Path], storage: StudyStorage, settings: Settings) -> StudyRecord:
     """Adopt uploaded NIfTI files as the study's volumes; the study comes out converted."""
     allowed = set(settings.allowed_modalities)
@@ -131,15 +145,17 @@ def import_study(study: StudyRecord, paths: list[Path], storage: StudyStorage, s
             # Checked against the header before any voxel is read, so a small file cannot expand without limit.
             if len(shape) not in (3, 4) or min(shape) < 1 or int(np.prod(shape)) > settings.max_volume_voxels:
                 raise ValueError("unsupported NIfTI dimensions")
-            spacing = [round(float(z), 6) for z in image.header.get_zooms()[:3]]
+            oriented = _to_display_orientation(image)
+            shape = [int(d) for d in oriented.shape]
+            spacing = [round(float(z), 6) for z in oriented.header.get_zooms()[:3]]
             resource_id, series_id = new_id(), new_id()
             file_name = f"{resource_id}.nii.gz"
             target = storage.nifti_dir(study.study_id) / file_name
-            if path.name.lower().endswith(".nii.gz"):
+            if oriented is image and path.name.lower().endswith(".nii.gz"):
                 np.asanyarray(image.dataobj[..., :1] if len(shape) == 4 else image.dataobj[:, :, :1])  # readable?
                 path.replace(target)
             else:
-                nib.save(image, str(target))
+                nib.save(oriented, str(target))
         except Exception as exc:  # nibabel raises a variety of exception types for bad files
             logger.warning("Study %s: unreadable NIfTI for %s (%s)", study.study_id, modality.value, type(exc).__name__)
             raise errors.invalid_image() from exc

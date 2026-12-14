@@ -64,7 +64,7 @@ class StudyRepository {
   Future<Study> getStudy(String studyId) async =>
       Study.fromJson(await _api.getJson('/api/v1/studies/$studyId'));
 
-  /// Queues the segmentation model on the server (needs T2W, ADC and DWI) and returns at once.
+  /// Queues the segmentation model on the server (needs T2W) and returns at once.
   /// Asking again while it runs returns the same job.
   Future<SegmentationJob> startSegmentation(String studyId) async =>
       SegmentationJob.fromJson(await _api.postJson('/api/v1/studies/$studyId/segment'));

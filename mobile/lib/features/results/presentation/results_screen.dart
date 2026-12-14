@@ -42,26 +42,30 @@ class ResultsScreen extends StatelessWidget {
 class _ShownMask {
   const _ShownMask({
     required this.versionId,
-    required this.label,
+    required this.labels,
     required this.volumeMl,
     required this.slices,
   });
 
   final String versionId;
-  final String label;
+
+  /// Label value to name, for the legend.
+  final Map<int, String> labels;
   final double volumeMl;
   final List<int> slices;
 
   factory _ShownMask.fromVersion(MaskVersion v) => _ShownMask(
     versionId: v.versionId,
-    label: v.labels.values.firstOrNull ?? 'Segmentation',
+    labels: {
+      for (final e in v.labels.entries) int.parse(e.key): e.value,
+    },
     volumeMl: v.volumeMl,
     slices: v.slicesWithMask,
   );
 
   factory _ShownMask.fromAi(SegmentationInfo s) => _ShownMask(
     versionId: s.resourceId,
-    label: s.label,
+    labels: {1: s.label},
     volumeMl: s.volumeMl,
     slices: s.slicesWithMask,
   );
@@ -244,7 +248,7 @@ class _ResultsBodyState extends ConsumerState<_ResultsBody>
       if (!showImageWhenEmpty) {
         return const EmptyState(
           icon: LucideIcons.searchX,
-          title: 'No lesion marked',
+          title: 'Nothing marked',
           message:
               'This version has no marked area. You can add one with Edit mask.',
         );
@@ -253,7 +257,7 @@ class _ResultsBodyState extends ConsumerState<_ResultsBody>
         fit: StackFit.expand,
         children: [
           build(volume, mask),
-          const Align(alignment: Alignment.topCenter, child: _NoLesionNotice()),
+          const Align(alignment: Alignment.topCenter, child: _EmptyMaskNotice()),
         ],
       );
     }
@@ -298,7 +302,7 @@ class _ResultsBodyState extends ConsumerState<_ResultsBody>
             ],
             if (showMask)
               _Legend(
-                label: mask.label,
+                labels: mask.labels,
                 volumeMl: mask.volumeMl,
                 slices: mask.slices,
               ),
@@ -391,8 +395,8 @@ class _ResultsBodyState extends ConsumerState<_ResultsBody>
   }
 }
 
-class _NoLesionNotice extends StatelessWidget {
-  const _NoLesionNotice();
+class _EmptyMaskNotice extends StatelessWidget {
+  const _EmptyMaskNotice();
 
   @override
   Widget build(BuildContext context) {
@@ -408,7 +412,7 @@ class _NoLesionNotice extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadius.md),
       ),
       child: Text(
-        'No lesion marked in this version',
+        'Nothing marked in this version',
         style: Theme.of(context).textTheme.labelLarge,
       ),
     );
@@ -417,12 +421,12 @@ class _NoLesionNotice extends StatelessWidget {
 
 class _Legend extends StatelessWidget {
   const _Legend({
-    required this.label,
+    required this.labels,
     required this.volumeMl,
     required this.slices,
   });
 
-  final String label;
+  final Map<int, String> labels;
   final double volumeMl;
   final List<int> slices;
 
@@ -433,24 +437,27 @@ class _Legend extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: AppSpacing.sm),
       child: Row(
         children: [
-          Container(
-            width: 12,
-            height: 12,
-            decoration: BoxDecoration(
-              color: SegColors.cyan.withValues(alpha: SegColors.fillAlpha),
-              border: Border.all(
-                color: SegColors.cyan,
-                width: SegColors.outlineWidth,
-              ),
-              borderRadius: BorderRadius.circular(3),
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(label, style: theme.bodyMedium),
+                Wrap(
+                  spacing: AppSpacing.md,
+                  runSpacing: AppSpacing.xs,
+                  children: [
+                    for (final e in labels.entries)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _Swatch(SegColors.of(e.key)),
+                          const SizedBox(width: AppSpacing.sm),
+                          Flexible(
+                            child: Text(e.value, style: theme.bodyMedium),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
                 if (slices.isNotEmpty)
                   Text(
                     'On slice ${formatSlices(slices)}',
@@ -461,6 +468,25 @@ class _Legend extends StatelessWidget {
           ),
           Text('${volumeMl.toStringAsFixed(1)} mL', style: theme.bodyMedium),
         ],
+      ),
+    );
+  }
+}
+
+class _Swatch extends StatelessWidget {
+  const _Swatch(this.color);
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 12,
+      height: 12,
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: SegColors.fillAlpha),
+        border: Border.all(color: color, width: SegColors.outlineWidth),
+        borderRadius: BorderRadius.circular(3),
       ),
     );
   }

@@ -19,8 +19,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      # CPU PyTorch first: the default wheel bundles CUDA.
-      - run: pip install torch==2.14.1 --index-url https://download.pytorch.org/whl/cpu
       - run: pip install -r requirements-dev.txt
       - run: python -m pytest -q
       # Known vulnerabilities in the pinned dependencies (fails the build when one is found).

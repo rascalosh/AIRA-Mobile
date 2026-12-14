@@ -100,8 +100,8 @@ class _SegmentationBodyState extends ConsumerState<_SegmentationBody> {
               const InlineAlert(
                 tone: AlertTone.warning,
                 title: 'Experimental model',
-                message: 'This model has low validation accuracy. Treat the result as a suggestion to review, '
-                    'never as a diagnosis.',
+                message: 'This research model outlines the prostate zones, not lesions. Treat the result as a '
+                    'suggestion to review, never as a diagnosis.',
               ),
               const SizedBox(height: AppSpacing.lg),
               const SectionTitle('Input sequences'),
@@ -131,7 +131,7 @@ class _SegmentationBodyState extends ConsumerState<_SegmentationBody> {
                       ClipRRect(borderRadius: BorderRadius.circular(2), child: const LinearProgressIndicator()),
                       const SizedBox(height: AppSpacing.sm),
                       Text(
-                        'The server is running the model on all three sequences. This can take up to a minute.',
+                        'The server is running the model on the T2W sequence. This can take a few minutes.',
                         style: theme.bodySmall,
                       ),
                     ],

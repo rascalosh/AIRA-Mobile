@@ -21,6 +21,9 @@ logger = logging.getLogger(__name__)
 
 _MAX_CACHE_ENTRIES = 4
 
+# Overlay colour per mask label, matching `SegColors` in the app. Unknown labels use the first.
+_LABEL_COLOURS = {1: (34, 211, 238), 2: (245, 158, 11)}  # cyan, amber
+
 
 class _VolumeCache:
     """A tiny bounded cache of decoded, windowed volumes, keyed by resource id.
@@ -125,7 +128,7 @@ def render_slice_png(resource_id: str, path: Path, index: int, max_dim: int | No
 
 
 def render_mask_overlay_png(path: Path, index: int, max_dim: int = 512) -> bytes:
-    """A mask slice as RGBA: 40% cyan fill with a solid outline, transparent elsewhere.
+    """A mask slice as RGBA: 40% fill with a solid outline, one colour per label, transparent elsewhere.
 
     Uses the same orientation and downscaling as `render_slice_png`, so the two PNGs line up.
     """
@@ -133,11 +136,13 @@ def render_mask_overlay_png(path: Path, index: int, max_dim: int = 512) -> bytes
     if index < 0 or index >= mask.shape[2]:
         raise errors.invalid_slice_index()
 
-    plane = np.flipud(mask[:, :, index].T) > 0
-    edge = plane & ~binary_erosion(plane)
+    plane = np.flipud(mask[:, :, index].T)
     rgba = np.zeros((*plane.shape, 4), dtype=np.uint8)
-    rgba[plane] = (34, 211, 238, 102)
-    rgba[edge] = (34, 211, 238, 255)
+    for label in np.unique(plane[plane > 0]):
+        region = plane == label
+        colour = _LABEL_COLOURS.get(int(label), _LABEL_COLOURS[1])
+        rgba[region] = (*colour, 102)
+        rgba[region & ~binary_erosion(region)] = (*colour, 255)
 
     image = Image.fromarray(rgba, mode="RGBA")
     if max(image.size) > max_dim:

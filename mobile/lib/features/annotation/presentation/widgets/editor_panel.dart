@@ -83,6 +83,14 @@ class _Controls extends StatelessWidget {
           options: const [(false, 'Navigate'), (true, 'Edit')],
         ),
         const SizedBox(height: AppSpacing.s3),
+        if (c.labels.length > 1) ...[
+          AiraSegmentedControl<int>(
+            value: c.label,
+            onChanged: c.setLabel,
+            options: [for (final e in c.labels.entries) (e.key, e.value)],
+          ),
+          const SizedBox(height: AppSpacing.s3),
+        ],
         Row(
           children: [
             for (final (tool, icon, label) in const [
@@ -300,7 +308,7 @@ class _RefineCard extends StatelessWidget {
         Text(
           nothing
               ? 'Your edit already follows the image edge. Nothing to change.'
-              : 'Your outline is amber, the proposal is cyan. ${proposal.changedPixels} pixels would change. '
+              : 'Your outline is white, the proposal is magenta. ${proposal.changedPixels} pixels would change. '
                     'Accepting is one step you can undo.',
           style: theme.bodySmall,
         ),

@@ -1,5 +1,6 @@
 """Uploading NIfTI files directly (no DICOM). Synthetic data only."""
 
+import importlib.util
 import io
 import time
 import zipfile
@@ -13,7 +14,8 @@ from PIL import Image
 from app.models.study import Modality
 from app.services.nifti_service import modality_from_name
 
-WEIGHTS = Path(__file__).resolve().parents[1] / "models" / "prostate_segmentation.pth"
+WEIGHTS = Path(__file__).resolve().parents[1] / "models" / "anggota_seed42.onnx"
+HAS_MODEL = WEIGHTS.is_file() and importlib.util.find_spec("onnxruntime") is not None
 LPS_AFFINE = np.diag([-0.5, -0.5, 3.0, 1.0])  # RAS affine of an LPS-indexed volume
 
 
@@ -128,7 +130,7 @@ def test_two_files_for_one_modality_keep_the_first(client):
     assert response.json()["skipped_files"] == 1
 
 
-@pytest.mark.skipif(not WEIGHTS.is_file(), reason="model weights not present")
+@pytest.mark.skipif(not HAS_MODEL, reason="model weights or onnxruntime not present")
 def test_nifti_study_can_be_segmented(client):
     study_id = upload(client, THREE()).json()["study_id"]
 
@@ -139,4 +141,30 @@ def test_nifti_study_can_be_segmented(client):
         time.sleep(0.3)
 
     assert job["status"] == "completed", job
-    assert job["segmentation"]["label"] == "Lesion"
+    assert job["segmentation"]["label"] == "Central gland, Peripheral zone"
+
+
+@pytest.mark.parametrize("axes", [("L", "P", "S"), ("R", "A", "S"), ("L", "A", "S"), ("P", "S", "R")])
+def test_any_orientation_is_stored_and_shown_the_same_way(client, settings, tmp_path, axes):
+    """One anatomy saved with different axis orders gives the same stored orientation and the same slice image,
+    with the front of the body at the top."""
+    from nibabel import orientations as ori
+
+    base = np.zeros((40, 48, 6), np.int16)  # RAS: x to the right, y to the front, z up
+    base[24:36, 34:44, :] = 900  # a bright block at the right-front of the patient
+    ras = nib.Nifti1Image(base, np.diag([0.5, 0.5, 3.0, 1.0]))
+    image = ras.as_reoriented(ori.ornt_transform(ori.axcodes2ornt(("R", "A", "S")), ori.axcodes2ornt(axes)))
+    path = tmp_path / "x.nii.gz"
+    nib.save(image, str(path))
+
+    study_id = upload(client, {"case_t2w.nii.gz": path.read_bytes()}).json()["study_id"]
+    nifti = client.get(f"/api/v1/studies/{study_id}").json()["nifti_files"][0]
+    stored = nib.load(settings.storage_dir / study_id / "nifti" / f"{nifti['resource_id']}.nii.gz")
+    assert nib.aff2axcodes(stored.affine) == ("L", "A", "S")
+    assert nifti["shape"] == [40, 48, 6]
+
+    png = client.get(f"/api/v1/resources/{nifti['resource_id']}/slices/2?full=true").content
+    shown = np.asarray(Image.open(io.BytesIO(png)))
+    rows, cols = np.nonzero(shown > 128)
+    # Front of the body at the top; the patient's right on the left of the picture.
+    assert rows.mean() < shown.shape[0] / 2 and cols.mean() < shown.shape[1] / 2

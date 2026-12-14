@@ -30,16 +30,16 @@ void main() {
     modelNote: 'Experimental',
   );
 
-  test('the model needs T2W, ADC and DWI', () {
-    final t2Only = _study([MriModality.t2w]);
-    expect(missingForModel(t2Only), [MriModality.adc, MriModality.dwi]);
-    expect(canSegment(t2Only), isFalse);
-    expect(chipStatusFor(t2Only), ChipStatus.missing);
-    expect(needsAction(t2Only), isTrue);
+  test('the model needs T2W only', () {
+    final noT2 = _study([MriModality.adc, MriModality.dwi]);
+    expect(missingForModel(noT2), [MriModality.t2w]);
+    expect(canSegment(noT2), isFalse);
+    expect(chipStatusFor(noT2), ChipStatus.missing);
+    expect(needsAction(noT2), isTrue);
 
-    final all = _study([MriModality.t2w, MriModality.adc, MriModality.dwi]);
-    expect(canSegment(all), isTrue);
-    expect(chipStatusFor(all), ChipStatus.ready);
+    final t2Only = _study([MriModality.t2w]);
+    expect(canSegment(t2Only), isTrue);
+    expect(chipStatusFor(t2Only), ChipStatus.ready);
   });
 
   test('a segmented study is completed and still counts as ready', () {

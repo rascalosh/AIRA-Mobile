@@ -214,7 +214,7 @@ class _Captioned extends StatelessWidget {
   }
 }
 
-/// Only-in-A (amber), only-in-B (cyan) and in-both (faint) pixels.
+/// Only-in-A (amber), only-in-B (cyan), same label in both (faint) and relabelled (magenta) pixels.
 class _DifferenceOverlay extends ConsumerWidget {
   const _DifferenceOverlay({
     required this.a,
@@ -311,6 +311,7 @@ class _Panel extends ConsumerWidget {
                   _Key(color: SegColors.amber, text: 'Only in A'),
                   _Key(color: SegColors.cyan, text: 'Only in B'),
                   _Key(color: Color(0xFFE8EAF2), text: 'In both'),
+                  _Key(color: SegColors.magenta, text: 'Zone changed'),
                 ],
               ),
             ],

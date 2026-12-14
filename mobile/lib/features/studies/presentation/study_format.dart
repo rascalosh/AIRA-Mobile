@@ -42,8 +42,8 @@ int sliceCount(Study s) {
   return max;
 }
 
-/// The bundled model takes all three sequences.
-const modelInputs = [MriModality.t2w, MriModality.adc, MriModality.dwi];
+/// The zone model reads T2W only.
+const modelInputs = [MriModality.t2w];
 
 /// Model inputs a converted study does not have (empty until the study is converted).
 List<MriModality> missingForModel(Study s) {

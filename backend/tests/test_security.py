@@ -103,15 +103,15 @@ def test_delete_me_leaves_other_users_alone(client: TestClient, other_client: Te
 
 
 def test_segmentation_job_cap_per_user(tmp_path) -> None:
-    from tests.test_segmentation_api import ALL_THREE, _upload_convert
+    from tests.test_segmentation_api import T2W_ONLY, _upload_convert
 
     # The model file is missing, so jobs end quickly; the cap is checked while one is still active, so hold the
     # worker with an already-queued row instead of racing the real job.
-    settings = Settings(storage_dir=tmp_path / "s", model_path=tmp_path / "none.pth", max_active_jobs_per_user=1, _env_file=None)
+    settings = Settings(storage_dir=tmp_path / "s", model_dir=tmp_path / "none", max_active_jobs_per_user=1, _env_file=None)
     with TestClient(create_app(settings)) as c:
         user_id = register(c)
-        first = _upload_convert(c, tmp_path / "a", ALL_THREE)
-        second = _upload_convert(c, tmp_path / "b", ALL_THREE)
+        first = _upload_convert(c, tmp_path / "a", T2W_ONLY)
+        second = _upload_convert(c, tmp_path / "b", T2W_ONLY)
 
         from app.db.models import JobRow
         from app.services.storage import new_id, utc_now

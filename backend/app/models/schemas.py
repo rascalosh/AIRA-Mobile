@@ -154,7 +154,7 @@ def nifti_files(study: StudyRecord) -> list[NiftiFile]:
 def _segmentation_info(version: MaskVersionRecord) -> SegmentationInfo:
     return SegmentationInfo(
         resource_id=version.version_id,
-        label=next(iter(version.labels.values()), "Segmentation"),
+        label=", ".join(version.labels.values()) or "Segmentation",
         volume_ml=version.volume_ml,
         model_name=version.model_name or "",
         model_note=version.model_note or "",

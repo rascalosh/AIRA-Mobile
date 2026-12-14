@@ -41,10 +41,13 @@ class Settings(BaseSettings):
     # Decoded volumes are held in memory as float32: 64M voxels is 256 MB.
     max_volume_voxels: int = 64_000_000
 
-    # Bundled segmentation model. Swap `model_path` (same architecture) to replace the model.
-    model_path: Path = Path("models/prostate_segmentation.pth")
-    model_name: str = "Multi-branch Dense U-Net (PI-CAI lesion)"
-    model_note: str = "Experimental model, validation Dice about 0.2. Not for clinical use."
+    # Segmentation model: the directory holding the three ONNX ensemble members (see local_model_client.py).
+    model_dir: Path = Path("models")
+    model_name: str = "ProstateUNet2D ensemble (prostate zones)"
+    model_note: str = (
+        "Research model by Benedict Amadeus Sandro (103840). Mean Dice 0.79 on Prostate158 test data, "
+        "0.74 on external data. Not for clinical use."
+    )
 
     # Mask refinement (edge fitting of hand edits). Only methods listed here can be requested.
     refine_enabled_methods: Annotated[list[str], NoDecode] = ["random_walker"]

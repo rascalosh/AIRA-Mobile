@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import '../../../app/theme.dart';
 import '../domain/mask_slice.dart';
 
 /// Decodes the server's label PNG (8-bit gray, pixel value = label) into labels.
@@ -59,33 +60,38 @@ Future<Uint8List> encodeLabelPng(MaskSlice slice) async {
   }
 }
 
-/// A transparent image with [color] wherever the label is non-zero, for drawing the mask over the MRI.
-Future<ui.Image> maskToImage(MaskSlice slice, ui.Color color) {
+/// A transparent image of the mask for drawing over the MRI: [color] wherever the label is non-zero, or each
+/// label's own colour when no [color] is given.
+Future<ui.Image> maskToImage(MaskSlice slice, [ui.Color? color]) {
   final rgba = Uint8List(slice.labels.length * 4);
   for (var i = 0; i < slice.labels.length; i++) {
     if (slice.labels[i] == 0) continue;
-    rgba[i * 4] = (color.r * 255).round();
-    rgba[i * 4 + 1] = (color.g * 255).round();
-    rgba[i * 4 + 2] = (color.b * 255).round();
+    final c = color ?? SegColors.of(slice.labels[i]);
+    rgba[i * 4] = (c.r * 255).round();
+    rgba[i * 4 + 1] = (c.g * 255).round();
+    rgba[i * 4 + 2] = (c.b * 255).round();
     rgba[i * 4 + 3] = 255;
   }
   return _fromRgba(rgba, slice.width, slice.height);
 }
 
 /// A transparent image showing where two masks differ: [onlyA] where only [a] has mask, [onlyB] where only [b]
-/// has it, and a faint [both] where they agree.
+/// has it, a faint [both] where they agree, and [relabelled] where both have mask but under different labels.
 Future<ui.Image> differenceImage(
   MaskSlice a,
   MaskSlice b, {
   ui.Color onlyA = const ui.Color(0xFFF59E0B),
   ui.Color onlyB = const ui.Color(0xFF22D3EE),
   ui.Color both = const ui.Color(0x66E8EAF2),
+  ui.Color relabelled = SegColors.magenta,
 }) {
   final rgba = Uint8List(a.labels.length * 4);
   for (var i = 0; i < a.labels.length; i++) {
     final inA = a.labels[i] != 0, inB = b.labels[i] != 0;
     if (!inA && !inB) continue;
-    final c = inA && inB ? both : (inA ? onlyA : onlyB);
+    final c = inA && inB
+        ? (a.labels[i] == b.labels[i] ? both : relabelled)
+        : (inA ? onlyA : onlyB);
     rgba[i * 4] = (c.r * 255).round();
     rgba[i * 4 + 1] = (c.g * 255).round();
     rgba[i * 4 + 2] = (c.b * 255).round();

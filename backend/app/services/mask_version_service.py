@@ -95,11 +95,13 @@ def create_version(
 
 
 def compare(storage: StudyStorage, study: StudyRecord, a_id: str, b_id: str) -> dict:
-    """Overlap and volume difference between two versions of one study (any non-zero label counts as mask)."""
+    """Overlap and volume difference between two versions of one study. Dice, IoU and volumes treat any non-zero
+    label as mask (the whole gland); `changed_voxels` also counts voxels moved from one label to another."""
     a_rec, b_rec = version_of(study, a_id), version_of(study, b_id)
     seg_dir = storage.segmentation_dir(study.study_id)
     a_img, b_img = nib.load(str(seg_dir / a_rec.file_name)), nib.load(str(seg_dir / b_rec.file_name))
-    a, b = np.asarray(a_img.dataobj) > 0, np.asarray(b_img.dataobj) > 0
+    a_labels, b_labels = np.asarray(a_img.dataobj), np.asarray(b_img.dataobj)
+    a, b = a_labels > 0, b_labels > 0
     if a.shape != b.shape:
         raise errors.invalid_mask_slice("These versions cannot be compared.")
 
@@ -114,5 +116,5 @@ def compare(storage: StudyStorage, study: StudyRecord, a_id: str, b_id: str) -> 
         "iou": 1.0 if union == 0 else inter / union,
         "volume_ml_a": round(na * voxel_ml, 2),
         "volume_ml_b": round(nb * voxel_ml, 2),
-        "changed_voxels": int((a ^ b).sum()),
+        "changed_voxels": int((a_labels != b_labels).sum()),
     }

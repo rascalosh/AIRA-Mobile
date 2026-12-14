@@ -13,8 +13,8 @@ from app.services.storage import StudyStorage, new_id
 
 logger = logging.getLogger(__name__)
 
-# The bundled model takes all three sequences (T2W, ADC, DWI): unlike conversion, which only needs T2W.
-REQUIRED = (Modality.T2W, Modality.ADC, Modality.DWI)
+# The zone model reads T2W only.
+REQUIRED = (Modality.T2W,)
 
 
 class SegmentationService:
@@ -59,7 +59,7 @@ class SegmentationService:
             version_id=version_id,
             source="ai",
             labels={str(k): v for k, v in out.labels.items()},
-            volume_ml=round(float(np.asarray(img.dataobj).sum()) * voxel_ml, 2),
+            volume_ml=round(float((np.asarray(img.dataobj) > 0).sum()) * voxel_ml, 2),
             model_name=self.settings.model_name,
             model_note=self.settings.model_note,
             file_name=file_name,

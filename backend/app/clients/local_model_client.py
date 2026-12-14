@@ -1,115 +1,120 @@
-"""In-process implementation of the ML adapter (spec §10): runs the bundled PyTorch model.
+"""In-process implementation of the ML adapter (spec §10): the prostate zone ensemble, run with onnxruntime.
 
-To replace the model, point `MODEL_PATH` at new weights of the same architecture. A different
-architecture needs its own class next to `prostate_denseunet.py` and a change to `_load()` below.
+Model by Benedict Amadeus Sandro (103840): ProstateUNet2D, three-member softmax ensemble with left-right flip TTA,
+trained on Prostate158 (T2W only). Classes: 0 background, 1 central gland, 2 peripheral zone.
 
-Inputs mirror the training data exactly (verified against the notebook's own outputs; no intensity
-normalisation was used in training). Each modality is handled on its own grid: reoriented to LPS index
-order, resampled to the training spacing (T2W 0.5x0.5x3 mm, ADC and DWI 1.5x1.5x3 mm), then resized to
-the fixed network shape (T2W 256x256x32, ADC/DWI 88x88x32, ADC first). The mask is mapped back onto the
-T2W grid.
+Preprocessing must match training exactly: reorient to RAS (no interpolation), clip the whole volume to its
+0.5 / 99.5 percentiles and z-score it, centre crop/pad each axial slice to 442x442 (padding with the volume minimum),
+no resampling. The mask is mapped back onto the source T2W grid.
 """
 
 import asyncio
+import hashlib
 import logging
 import threading
 from pathlib import Path
 
 import nibabel as nib
 import numpy as np
-import torch
 from nibabel import orientations as ori
-from skimage.transform import resize
 
 from app.clients.ml_model_client import MLModelClient, ModelInput, SegmentationOutput
 from app.core import errors
-from app.ml.prostate_denseunet import load_model
 
 logger = logging.getLogger(__name__)
 
-T2_SHAPE = (256, 256, 32)
-DW_SHAPE = (88, 88, 32)
-TRAINING_SPACING = {"T2W": (0.5, 0.5, 3.0), "ADC": (1.5, 1.5, 3.0), "DWI": (1.5, 1.5, 3.0)}
-_LPS = ori.axcodes2ornt(("L", "P", "S"))  # PI-CAI arrays are LPS-indexed (SimpleITK order)
+# File name -> SHA-256 of the frozen weights. All members are needed to reproduce the reported accuracy.
+MEMBERS = {
+    "anggota_seed42.onnx": "6b54358e5a26cd5b4abdc0888ede76b8662afa7889552301a3525c7a3d0bdb6c",
+    "anggota_seed43.onnx": "e739def1229827dc531b5fc767f8229fa400d6f049f776b30b8eff5c79c3ca72",
+    "anggota_seed44.onnx": "2f1a25902d34149c638900dfe85125d0404d97302fe9b1b9b89684d0e6781443",
+}
+LABELS = {1: "Central gland", 2: "Peripheral zone"}
+PLANE = (442, 442)
+_RAS = ori.axcodes2ornt(("R", "A", "S"))
 
 
-def _resize(volume: np.ndarray, shape: tuple[int, int, int], anti_aliasing: bool = True) -> np.ndarray:
-    """The notebook's resize: linear, edge padding, anti-aliased, intensities preserved."""
-    return resize(
-        volume, shape, order=1, mode="edge", anti_aliasing=anti_aliasing, preserve_range=True
-    ).astype(np.float32)
+def normalise(volume: np.ndarray) -> np.ndarray:
+    """Per volume (not per slice): clip to the 0.5/99.5 percentiles, then z-score the clipped values."""
+    low, high = np.percentile(volume, (0.5, 99.5))
+    clipped = np.clip(volume, low, high)
+    return ((clipped - clipped.mean()) / (clipped.std() + 1e-8)).astype(np.float32)
 
 
-def to_network_input(volume: np.ndarray, zooms: tuple[float, ...], modality: str, shape: tuple[int, int, int]):
-    """Resample to the training spacing (like the training data), then resize to the network shape."""
-    target = tuple(max(1, round(n * z / s)) for n, z, s in zip(volume.shape, zooms, TRAINING_SPACING[modality]))
-    if target != volume.shape:
-        volume = _resize(volume, target, anti_aliasing=False)  # a plain linear resample, no smoothing
-    return _resize(volume, shape)
+def crop_pad(volume: np.ndarray, plane: tuple[int, int], fill) -> np.ndarray:
+    """Centre crop or pad the two in-plane axes to `plane`. Calling it again with the original size undoes it
+    (cropped-away voxels come back as `fill`)."""
+    out = np.full((*plane, volume.shape[2]), fill, volume.dtype)
+    source, target = [], []
+    for have, want in zip(volume.shape[:2], plane):
+        n = min(have, want)
+        start, offset = (have - n) // 2, (want - n) // 2
+        source.append(slice(start, start + n))
+        target.append(slice(offset, offset + n))
+    out[tuple(target)] = volume[tuple(source)]
+    return out
 
 
-def _load_lps(path: Path, last_volume: bool = False):
-    """A NIfTI as an LPS-indexed array with its voxel size, plus the transforms to and from that order."""
-    img = nib.load(str(path))
-    if len(img.shape) == 4:  # multi-b-value DWI: the last volume is the highest b-value
-        img = nib.funcs.four_to_three(img)[-1 if last_volume else 0]
-    native = ori.io_orientation(img.affine)
-    to_lps = ori.ornt_transform(native, _LPS)
-    zooms = np.empty(3)
-    zooms[to_lps[:, 0].astype(int)] = img.header.get_zooms()[:3]
-    data = ori.apply_orientation(np.nan_to_num(img.get_fdata(dtype=np.float32)), to_lps)
-    return img, data, tuple(zooms), ori.ornt_transform(_LPS, native)
-
-
-class LocalTorchClient(MLModelClient):
-    def __init__(self, weights_path: Path) -> None:
-        self.weights_path = Path(weights_path)
-        self._model: torch.nn.Module | None = None
+class LocalOnnxClient(MLModelClient):
+    def __init__(self, model_dir: Path) -> None:
+        self.model_dir = Path(model_dir)
+        self._sessions: list | None = None
         self._lock = threading.Lock()
 
-    def _load(self) -> torch.nn.Module:
+    def _load(self) -> list:
         with self._lock:
-            if self._model is None:
-                if not self.weights_path.is_file():
-                    raise errors.model_unavailable()
-                self._model = load_model(self.weights_path)
-            return self._model
+            if self._sessions is None:
+                members = []
+                for name, digest in MEMBERS.items():
+                    path = self.model_dir / name
+                    if not path.is_file():
+                        raise errors.model_unavailable()
+                    weights = path.read_bytes()
+                    if hashlib.sha256(weights).hexdigest() != digest:
+                        logger.warning("Model file %s does not match its expected checksum", name)
+                        raise errors.model_unavailable()
+                    members.append(weights)
+
+                import onnxruntime  # imported here so the API (and its tests) start without loading the runtime
+
+                self._sessions = [
+                    onnxruntime.InferenceSession(w, providers=["CPUExecutionProvider"]) for w in members
+                ]
+            return self._sessions
 
     async def health(self) -> bool:
-        return self.weights_path.is_file()
+        return all((self.model_dir / name).is_file() for name in MEMBERS)
 
     async def segment(self, inputs: list[ModelInput], output_dir: Path) -> SegmentationOutput:
         return await asyncio.to_thread(self._segment, inputs, output_dir)
 
-    def probability(self, paths: dict[str, Path]):
-        """Run the network. Returns (probabilities on the network grid, T2W image, T2W LPS shape, from-LPS transform)."""
-        model = self._load()
-        t2_img, t2, t2_zooms, from_lps = _load_lps(paths["T2W"])
-        _, adc, adc_zooms, _ = _load_lps(paths["ADC"])
-        _, dwi, dwi_zooms, _ = _load_lps(paths["DWI"], last_volume=True)
-
-        t2_in = torch.from_numpy(to_network_input(t2, t2_zooms, "T2W", T2_SHAPE))[None, None]
-        dw_in = torch.from_numpy(
-            np.stack(
-                [
-                    to_network_input(adc, adc_zooms, "ADC", DW_SHAPE),
-                    to_network_input(dwi, dwi_zooms, "DWI", DW_SHAPE),
-                ]
-            )
-        )[None]
-        with torch.no_grad():
-            prob = torch.sigmoid(model(t2_in, dw_in))[0, 0].numpy()
-        return prob, t2_img, t2.shape, from_lps
-
     def _segment(self, inputs: list[ModelInput], output_dir: Path) -> SegmentationOutput:
-        prob, t2_img, t2_shape, from_lps = self.probability({i.modality: i.nifti_path for i in inputs})
+        sessions = self._load()
+        source = nib.load(str(next(i.nifti_path for i in inputs if i.modality == "T2W")))
+        if len(source.shape) == 4:
+            source = nib.funcs.four_to_three(source)[0]
+        canonical = nib.as_closest_canonical(source)
+        volume = normalise(np.nan_to_num(canonical.get_fdata(dtype=np.float32)))
+        padded = crop_pad(volume, PLANE, volume.min())
 
-        mask = (_resize(prob, t2_shape, anti_aliasing=False) > 0.5).astype(np.uint8)
-        mask = ori.apply_orientation(mask, from_lps)
+        labels = np.zeros(padded.shape, dtype=np.uint8)
+        # ponytail: one slice per pass keeps memory flat; batch the slices if CPU time becomes the problem.
+        for z in range(padded.shape[2]):
+            x = padded[:, :, z][None, None]  # [1, 1, H, W] with H = RAS axis 0 (left-right)
+            flipped = np.ascontiguousarray(x[:, :, ::-1, :])
+            total = 0
+            for session in sessions:
+                name = session.get_inputs()[0].name
+                total = total + session.run(None, {name: x})[0]
+                total = total + session.run(None, {name: flipped})[0][:, :, ::-1, :]
+            labels[:, :, z] = total[0].argmax(axis=0)  # argmax of the sum is the argmax of the mean
+
+        mask = crop_pad(labels, volume.shape[:2], 0)
+        mask = ori.apply_orientation(mask, ori.ornt_transform(_RAS, ori.io_orientation(source.affine)))
 
         output_dir.mkdir(parents=True, exist_ok=True)
         mask_path = output_dir / "mask.nii.gz"
-        out = nib.Nifti1Image(mask, t2_img.affine)
+        out = nib.Nifti1Image(np.ascontiguousarray(mask), source.affine)
         out.set_data_dtype(np.uint8)
         nib.save(out, str(mask_path))
-        return SegmentationOutput(mask_path=mask_path, labels={1: "Lesion"})
+        return SegmentationOutput(mask_path=mask_path, labels=dict(LABELS))

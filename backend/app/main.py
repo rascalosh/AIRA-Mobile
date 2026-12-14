@@ -8,7 +8,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import health, jobs, masks, resources, studies, users
-from app.clients.local_model_client import LocalTorchClient
+from app.clients.local_model_client import LocalOnnxClient
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
@@ -63,7 +63,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.db = Database(settings.database_url or f"sqlite:///{(settings.storage_dir / 'aira.db').as_posix()}")
     app.state.db.create_all()
     app.state.storage = StudyStorage(settings.storage_dir, settings.study_ttl_hours, app.state.db)
-    segmentation = SegmentationService(LocalTorchClient(settings.model_path), app.state.storage, settings)
+    segmentation = SegmentationService(LocalOnnxClient(settings.model_dir), app.state.storage, settings)
     app.state.jobs = JobService(app.state.db, app.state.storage, segmentation, settings.max_active_jobs_per_user)
     app.state.limiter = RateLimiter()
 

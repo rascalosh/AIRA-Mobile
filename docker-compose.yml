@@ -1,7 +1,7 @@
 # MySQL + the FastAPI backend.
 #   cp .env.example .env   # then set the two passwords
 #   docker compose up --build
-# The model weights are not in the image: put prostate_segmentation.pth in backend/models/ (mounted read-only).
+# The model weights are not in the image: put the three anggota_seed*.onnx files in backend/models/ (mounted read-only).
 services:
   db:
     image: mysql:8.4

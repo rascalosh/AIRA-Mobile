@@ -202,6 +202,9 @@ class SegColors {
   static const magenta = Color(0xFFE879F9);
   static const lime = Color(0xFFA3E635);
   static const all = [cyan, amber, magenta, lime];
+
+  /// Colour of a mask label (1-based), matching the server's overlay PNG.
+  static Color of(int label) => label == 2 ? amber : cyan;
   static const fillAlpha = 0.4;
   static const outlineWidth = 1.5;
 }

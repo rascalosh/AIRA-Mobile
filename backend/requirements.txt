@@ -8,8 +8,8 @@ nibabel==5.4.2
 numpy==2.5.3
 Pillow==13.0.0
 
-# ML inference. torch is the CPU build: pip install torch --index-url https://download.pytorch.org/whl/cpu
-torch==2.14.1
+# ML inference (CPU).
+onnxruntime==1.32.0
 scipy==1.18.1
 scikit-image==0.26.0
 SQLAlchemy==2.1.1

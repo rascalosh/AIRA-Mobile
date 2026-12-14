@@ -84,10 +84,14 @@ class _MaskCanvasState extends State<MaskCanvas> {
     ui.Image? fill, user, proposal;
     if (slice != null) {
       if (proposed == null) {
-        fill = await maskToImage(slice, SegColors.cyan);
+        fill = await maskToImage(slice);
       } else {
-        user = await maskToImage(outline(slice), SegColors.amber);
-        proposal = await maskToImage(outline(proposed), SegColors.cyan);
+        // Colours no zone uses, so the two outlines cannot be mistaken for a label.
+        user = await maskToImage(outline(slice, label: _c.label), Colors.white);
+        proposal = await maskToImage(
+          outline(proposed, label: _c.label),
+          SegColors.magenta,
+        );
       }
     }
     if (!mounted || token != _token) {
@@ -403,19 +407,20 @@ class _StrokePainter extends CustomPainter {
       path.lineTo(p.dx * scale, p.dy * scale);
     }
 
+    final zone = SegColors.of(controller.label);
     if (controller.tool == EditTool.lasso) {
       path.close();
       canvas
         ..drawPath(
           path,
-          Paint()..color = SegColors.amber.withValues(alpha: 0.25),
+          Paint()..color = zone.withValues(alpha: 0.25),
         )
         ..drawPath(
           path,
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.5
-            ..color = SegColors.amber,
+            ..color = zone,
         );
       return;
     }
@@ -432,7 +437,7 @@ class _StrokePainter extends CustomPainter {
         ..strokeWidth = controller.brushSize * scale
         ..color = controller.tool == EditTool.eraser
             ? const Color(0x99F2777F)
-            : SegColors.amber.withValues(alpha: 0.6),
+            : zone.withValues(alpha: 0.6),
     );
   }
 

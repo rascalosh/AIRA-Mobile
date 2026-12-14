@@ -99,16 +99,18 @@ double _distanceSquared(Offset p, Offset a, Offset b) {
   return d.dx * d.dx + d.dy * d.dy;
 }
 
-/// Only the boundary of [slice]'s mask: set pixels that have a background (or off-slice) neighbour. Used to show
-/// the user's outline next to a refinement proposal.
-MaskSlice outline(MaskSlice slice) {
+/// Only the boundary of [slice]'s mask (of one [label], or of any label): set pixels that have a neighbour outside
+/// it. Used to show the user's outline next to a refinement proposal.
+MaskSlice outline(MaskSlice slice, {int? label}) {
   final out = MaskSlice(slice.width, slice.height);
   bool on(int x, int y) =>
       x >= 0 &&
       y >= 0 &&
       x < slice.width &&
       y < slice.height &&
-      slice.labels[y * slice.width + x] != 0;
+      (label == null
+          ? slice.labels[y * slice.width + x] != 0
+          : slice.labels[y * slice.width + x] == label);
   for (var y = 0; y < slice.height; y++) {
     for (var x = 0; x < slice.width; x++) {
       if (on(x, y) &&

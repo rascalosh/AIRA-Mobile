@@ -122,29 +122,31 @@ app/
    caught too and only their exception *type* is logged, never their message (which could contain
    a file path or DICOM header value), and the client gets a generic 500.
 
-### Segmentation model (`app/ml/`, `app/clients/local_model_client.py`)
+### Segmentation model (`app/clients/local_model_client.py`)
 
-`POST /api/v1/studies/{id}/segment` runs a PyTorch model **on the server**; the phone only calls the endpoint.
-The bundled model is a 3D multi-branch Dense U-Net (T2W branch + ADC/DWI branch) trained on PI-CAI lesion
-masks. It needs **T2W, ADC and DWI**, and its validation Dice is only about 0.2, so every result carries an
-"experimental" note (`MODEL_NOTE`) that the app shows next to the mask.
+`POST /api/v1/studies/{id}/segment` runs the model **on the server** (onnxruntime, CPU); the phone only calls the
+endpoint. It segments two **prostate zones** (label 1 central gland, label 2 peripheral zone) from **T2W only**. It
+does not detect lesions.
+
+Model by **Benedict Amadeus Sandro (103840)**: `ProstateUNet2D`, a softmax ensemble of three members (seeds 42, 43,
+44) with left-right flip test-time augmentation, trained on Prostate158. Reported on the Prostate158 test split
+(19 cases): Dice 0.862 central gland, 0.710 peripheral zone, 0.786 mean; 0.736 mean on PROSTATEx. Not a diagnostic
+tool. Credit the author in any report or derivative that uses it.
 
 | Setting | Default | Purpose |
 |---|---|---|
-| `MODEL_PATH` | `models/prostate_segmentation.pth` | `state_dict` weights. Not in git; place the file here. |
+| `MODEL_DIR` | `models` | Holds `anggota_seed42.onnx`, `anggota_seed43.onnx`, `anggota_seed44.onnx`. Not in git; place the files here. Their SHA-256 is checked on load. |
 | `MODEL_NAME`, `MODEL_NOTE` | see `core/config.py` | Name and accuracy caveat returned with each result. |
 
 - **Upload formats:** DICOM (files or a `.zip`), or NIfTI (`.nii`/`.nii.gz`, also inside a `.zip`). A NIfTI file does not
   say what it is, so the file name decides: `_t2w`, `_adc`, and `_hbv` or `_dwi` (for example
   `case_t2w_preprocessed.nii.gz`). Mask files (`mask`, `seg`) and unrecognised names are skipped; a NIfTI study skips the
-  DICOM conversion step and needs at least T2W. For best agreement with the training notebook use NIfTI files that are
-  already pre-processed the same way.
-- **Install:** `pip install torch --index-url https://download.pytorch.org/whl/cpu`, then `pip install -r requirements.txt`.
-- **Replace the model:** same architecture, point `MODEL_PATH` at the new weights. A different architecture needs
-  its own class beside `prostate_denseunet.py` and a change to `LocalTorchClient._load`.
-- **Inputs match the training notebook:** no intensity normalisation, T2W resized to 256x256x32, ADC/DWI to
-  88x88x32 (ADC first). The notebook trained on pre-processed PI-CAI data, so raw DICOM only approximates it.
-  Array orientation (LPS index order) is an assumption to confirm on real data.
+  DICOM conversion step and needs at least T2W.
+- **Install:** `pip install -r requirements.txt`.
+- **Replace the model:** update `MEMBERS` (file names and checksums), `LABELS` and the preprocessing in
+  `local_model_client.py`.
+- **Preprocessing:** RAS orientation, per-volume 0.5/99.5 percentile clip and z-score, centre crop/pad to 442x442, no
+  resampling. A different in-plane resolution from the training data is not compensated.
 
 ### Database, users and jobs (`app/db/`, `app/services/{storage,users,jobs}.py`)
 
